@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud contributors
+# SPDX-License-Identifier: MIT
+name: Viewer 3543
+on:
+  push:
+    branches: ['ci/3543-*']
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [original, fixed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      BRANCH: stable35
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: |
+          if [ "$MODE" = original ]; then git restore --source=HEAD^ -- src/views/Viewer.vue; fi
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Playwright on stable35
+        run: |
+          if [ "$MODE" = original ]; then
+            if npm run playwright -- delete.spec.ts --grep 'Navigate between adjacent' --retries=0 --reporter=list > /tmp/result 2>&1; then cat /tmp/result; exit 1; fi
+            cat /tmp/result
+            grep -q 'image4.jpg' /tmp/result
+          else
+            npm run playwright -- delete.spec.ts images/images.spec.ts --workers=1 --retries=0 --reporter=list
+          fi
+      - if: always() && matrix.mode == 'fixed'
+        run: npx --no-install eslint src/views/Viewer.vue playwright/e2e/actions/delete.spec.ts
